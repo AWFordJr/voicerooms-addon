@@ -1,0 +1,12 @@
+{
+  "id": "voicerooms",
+  "name": "VoiceRooms - Free Voice Chat with Categories",
+  "version": "0.2.0",
+  "description": "Voice-first rooms in admin-managed categories (Language Exchange, Gaming, Music, Hangout, Support). Peer-to-peer voice, no recordings, nothing stored but optional profile choices.",
+  "author": "Anthony W. Ford, Jr. (Tony Ford) & AI Team",
+  "license": "Not open source",
+  "entry": "addon.py",
+  "enabled": true,
+  "requires_hooks": ["add_route", "add_nav_link", "get_settings"],
+  "optional_hooks": ["current_user", "is_staff", "data_dir"]
+}

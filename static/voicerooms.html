@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Rooms</title>
+<!-- VoiceRooms client. By Anthony W. Ford, Jr. (Tony Ford) & AI Team. Not open source.
+     No CDNs, no trackers. Voice goes browser to browser (WebRTC mesh). -->
+<style>
+  :root { --bg:#10141c; --card:#1a2130; --ink:#e8ecf3; --dim:#8a96ab; --accent:#4fa3ff; --ok:#3ccf7a; --bad:#ff5d5d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:12px 16px; background:var(--card); display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  header b { font-size:18px; } #auth { margin-left:auto; display:flex; gap:8px; align-items:center; color:var(--dim); }
+  main { max-width:980px; margin:auto; padding:16px; }
+  .card { background:var(--card); border-radius:10px; padding:14px; margin-bottom:14px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  input, select, button { font:inherit; padding:7px 10px; border-radius:7px; border:1px solid #2c3850; background:#0d121a; color:var(--ink); }
+  button, a.btn { background:var(--accent); border:0; color:#fff; cursor:pointer; text-decoration:none; padding:7px 10px; border-radius:7px; }
+  button.alt { background:#2c3850; } button.bad { background:var(--bad); } button.on { outline:2px solid var(--ok); }
+  .room { display:flex; justify-content:space-between; align-items:center; padding:9px 0; border-bottom:1px solid #253047; }
+  .tag { background:#253047; border-radius:5px; padding:2px 7px; margin-right:5px; font-size:13px; }
+  #people { display:flex; flex-wrap:wrap; gap:10px; }
+  .person { width:120px; padding:10px; border-radius:10px; background:#0d121a; text-align:center; border:3px solid transparent; }
+  .person.speaking { border-color:var(--ok); } .person .muted { color:var(--bad); font-size:12px; }
+  .av { width:56px; height:56px; border-radius:50%; margin:0 auto 6px; background:#2c3850; display:flex; align-items:center; justify-content:center; font-size:22px; overflow:hidden; }
+  .av img { width:100%; height:100%; object-fit:cover; }
+  #log { height:220px; overflow-y:auto; background:#0d121a; border-radius:7px; padding:8px; margin:8px 0; }
+  #log div { margin:3px 0; overflow-wrap:anywhere; } #log b { color:var(--accent); }
+  #status { color:var(--dim); min-height:1.2em; } #timer { font-size:22px; font-variant-numeric:tabular-nums; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header><b>Voice Rooms</b><span>Free for everyone. No VIP, ever.</span>
+  <span id="auth"><span id="me"></span>
+    <a id="signin" class="btn hidden" href="auth/login">Sign in with Google</a>
+    <button id="profBtn" class="alt hidden">Profile</button>
+    <button id="outBtn" class="alt hidden">Sign out</button></span></header>
+<main>
+  <p id="status">Connecting...</p>
+
+  <section id="profile" class="card hidden">
+    <h3>My profile</h3>
+    <div class="row">
+      <input id="pNick" maxlength="32" placeholder="Nickname" aria-label="Nickname">
+      <select id="pAv" aria-label="Avatar"><option value="google">Use my Google picture</option>
+        <option value="custom">Use my own picture link</option><option value="hide">Hide my picture</option></select>
+      <input id="pCustom" placeholder="https:// picture link" aria-label="Picture link">
+      <button id="pSave">Save</button>
+    </div>
+    <small>Your email is never shown to anyone.</small>
+  </section>
+
+  <section id="lobby">
+    <div class="card">
+      <h3>Start a room</h3>
+      <div class="row">
+        <select id="cCat" aria-label="Category"></select>
+        <select id="cLang" aria-label="Language"></select>
+        <select id="cLevel" aria-label="Level"></select>
+        <input id="cTopic" maxlength="80" placeholder="Topic (e.g. travel, music)">
+        <select id="cMode" class="hidden" aria-label="Room mode"><option value="voice">Voice only</option><option value="both">Text &amp; voice</option><option value="text">Text only</option></select>
+        <input id="cMax" type="number" min="2" value="6" style="width:80px" aria-label="Max people">
+        <button id="createBtn">Create &amp; join</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" id="cats"></div>
+      <div class="row" style="margin-top:8px"><h3 style="margin:0 auto 0 0">Rooms</h3>
+        <select id="filter" aria-label="Filter by language"><option value="">All languages</option></select></div>
+      <div id="rooms"></div>
+    </div>
+  </section>
+
+  <section id="roomView" class="hidden">
+    <div class="card">
+      <div class="row"><h3 id="roomTitle" style="margin:0 auto 0 0"></h3>
+        <button id="muteBtn" class="alt">Mute</button><button id="leaveBtn" class="bad">Leave</button></div>
+      <div id="people" style="margin-top:12px"></div>
+    </div>
+    <div id="tools" class="card hidden">
+      <div class="row"><button id="promptBtn" class="alt">New prompt card</button>
+        <span id="prompt" style="flex:1" aria-live="polite"></span></div>
+      <div class="row" style="margin-top:8px"><span id="timer">--:--</span>
+        <button class="alt" data-min="5">5 min</button><button class="alt" data-min="15">15 min</button>
+        <button class="alt" data-min="30">30 min</button><small>(room owner starts a turn timer for everyone)</small></div>
+    </div>
+    <div id="chatBox" class="card">
+      <div id="log" aria-live="polite"></div>
+      <form id="chatForm" class="row">
+        <input id="chatIn" maxlength="500" placeholder="Type a message..." style="flex:1" aria-label="Message">
+        <button>Send</button></form>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let ws, me = null, cfg = {}, rooms = [], current = null, ownerId = null, catFilter = "";
+let localStream = null, muted = false, audioCtx = null, timerEnd = 0, timerTick = null;
+const pcs = {}, names = {}, avatars = {}, mutedMap = {};   // per-peer state, keyed by peer id
+const MODE_LABEL = { text: "text", voice: "voice", both: "text + voice" };
+const isLang = name => (cfg.categories.find(c => c.name === name) || {}).lang;
+
+// ---------- WebSocket signaling ----------
+function connect() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  ws = new WebSocket(proto + "//" + location.host + location.pathname.replace(/\/$/, "") + "/ws" + location.search);
+  ws.onopen = () => status("Connected.");
+  ws.onclose = () => { status("Disconnected. Reconnecting..."); cleanupRoom(); setTimeout(connect, 3000); };
+  ws.onmessage = e => onMessage(JSON.parse(e.data));
+}
+const send = msg => ws && ws.readyState === 1 && ws.send(JSON.stringify(msg));
+const status = text => { $("status").textContent = text; };
+
+async function onMessage(m) {
+  switch (m.t) {
+    case "welcome":
+      me = m.id; cfg = m; avatars[me] = m.avatar; $("me").textContent = m.name;
+      fillSelect($("cCat"), m.categories.map(c => c.name)); fillSelect($("cLang"), m.languages);
+      fillSelect($("cLevel"), m.levels); fillSelect($("filter"), m.languages, true);
+      $("cMax").max = m.max; $("cMax").value = Math.min(6, m.max);
+      $("cMode").classList.toggle("hidden", !(m.mode === "both" && m.override));
+      $("signin").classList.toggle("hidden", !m.signin);
+      $("profBtn").classList.toggle("hidden", !m.profile.edit); $("outBtn").classList.toggle("hidden", !m.profile.edit);
+      $("pNick").value = m.profile.nickname; $("pAv").value = m.profile.avatar_mode || "google"; $("pCustom").value = m.profile.custom || "";
+      rooms = m.rooms; drawCats(); drawRooms(); syncCreate(); break;
+    case "rooms": rooms = m.rooms; drawRooms(); break;
+    case "joined":
+      current = m.room; ownerId = m.owner; names[me] = "You";
+      if (current.mode !== "text" && !(await startMic())) { send({ t: "leave" }); return; }
+      showRoom(true);
+      for (const p of m.peers) { names[p.id] = p.name; avatars[p.id] = p.avatar; mutedMap[p.id] = p.muted; if (current.mode !== "text") await callPeer(p.id); }
+      drawPeople(); addLine("", "You joined. Say hi!"); break;
+    case "peer-join":
+      names[m.peer.id] = m.peer.name; avatars[m.peer.id] = m.peer.avatar; mutedMap[m.peer.id] = m.peer.muted;
+      drawPeople(); addLine("", m.peer.name + " joined."); break;      // they will call us
+    case "peer-leave": addLine("", (names[m.id] || "Someone") + " left."); dropPeer(m.id); break;
+    case "signal": await onSignal(m.from, m.data); break;
+    case "chat": addLine(m.from === me ? "You" : m.name, m.text); break;
+    case "prompt": $("prompt").textContent = m.text; break;
+    case "timer": startTimer(m.secs); break;
+    case "mute": mutedMap[m.id] = m.muted; drawPeople(); break;
+    case "owner": ownerId = m.id; drawPeople(); break;
+    case "kicked": cleanupRoom(); status("You were removed from the room."); break;
+    case "error": status(m.msg); break;
+  }
+}
+
+function fillSelect(sel, items, keepFirst) {
+  const first = keepFirst ? sel.options[0] : null;
+  sel.textContent = ""; if (first) sel.appendChild(first);
+  for (const it of items) { const o = document.createElement("option"); o.value = o.textContent = it; sel.appendChild(o); }
+}
+
+// ---------- Lobby: category chips, language filter, room list ----------
+function drawCats() {
+  const box = $("cats"); box.textContent = "";
+  for (const name of ["", ...cfg.categories.map(c => c.name)]) {
+    const b = document.createElement("button"); b.textContent = name || "All";
+    b.className = name === catFilter ? "" : "alt"; b.onclick = () => { catFilter = name; drawCats(); drawRooms(); };
+    box.appendChild(b);
+  }
+}
+
+function drawRooms() {
+  const box = $("rooms"), want = $("filter").value;
+  $("filter").classList.toggle("hidden", !!catFilter && !isLang(catFilter));   // language filter only where it applies
+  box.textContent = "";
+  const list = rooms.filter(r => (!catFilter || r.category === catFilter) && (!want || r.lang === want));
+  if (!list.length) { box.textContent = "No rooms yet. Start one!"; return; }
+  for (const r of list) {
+    const row = document.createElement("div"); row.className = "room";
+    const info = document.createElement("div");
+    for (const t of [r.category, r.lang, r.level, MODE_LABEL[r.mode]].filter(Boolean)) {
+      const s = document.createElement("span"); s.className = "tag"; s.textContent = t; info.appendChild(s);
+    }
+    info.appendChild(document.createTextNode(r.topic + "  (" + r.count + "/" + r.max + ")"));
+    const btn = document.createElement("button");
+    btn.textContent = r.count >= r.max ? "Full" : "Join"; btn.disabled = r.count >= r.max;
+    btn.onclick = () => send({ t: "join", room: r.id });
+    row.append(info, btn); box.appendChild(row);
+  }
+}
+const syncCreate = () => { const on = isLang($("cCat").value); $("cLang").classList.toggle("hidden", !on); $("cLevel").classList.toggle("hidden", !on); };
+$("cCat").onchange = syncCreate; $("filter").onchange = drawRooms;
+$("createBtn").onclick = () => send({ t: "create", category: $("cCat").value, lang: $("cLang").value, level: $("cLevel").value,
+                                      topic: $("cTopic").value, mode: $("cMode").value, max: +$("cMax").value });
+
+// ---------- Sign-in / profile ----------
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+$("profBtn").onclick = () => $("profile").classList.toggle("hidden");
+$("pSave").onclick = async () => { await post("auth/profile", { nickname: $("pNick").value, avatar_mode: $("pAv").value, custom: $("pCustom").value }); location.reload(); };
+$("outBtn").onclick = async () => { await post("auth/logout"); location.reload(); };
+
+// ---------- Microphone + speaking indicator ----------
+async function startMic() {
+  if (localStream) return true;
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    watchLevel(localStream, me); return true;
+  } catch (e) { status("Microphone blocked. Allow mic access to join voice."); return false; }
+}
+
+function watchLevel(stream, id) {
+  audioCtx = audioCtx || new AudioContext();
+  const an = audioCtx.createAnalyser(); an.fftSize = 512;
+  audioCtx.createMediaStreamSource(stream).connect(an);
+  const data = new Uint8Array(an.fftSize);
+  const tick = () => {
+    if (!current || (id !== me && !pcs[id])) return;                 // stop when gone
+    an.getByteTimeDomainData(data);
+    let sum = 0; for (const v of data) sum += (v - 128) ** 2;
+    const el = document.querySelector('[data-id="' + id + '"]');
+    if (el) el.classList.toggle("speaking", Math.sqrt(sum / data.length) > 6 && !(id === me ? muted : mutedMap[id]));
+    requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+// ---------- WebRTC mesh ----------
+function makePc(id) {
+  const pc = new RTCPeerConnection({ iceServers: cfg.ice });
+  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+  pc.onicecandidate = e => e.candidate && send({ t: "signal", to: id, data: { ice: e.candidate } });
+  pc.ontrack = e => {
+    let a = document.getElementById("audio-" + id);
+    if (!a) { a = document.createElement("audio"); a.id = "audio-" + id; a.autoplay = true; document.body.appendChild(a); }
+    a.srcObject = e.streams[0]; watchLevel(e.streams[0], id);
+  };
+  pc.onconnectionstatechange = () => { if (pc.connectionState === "failed") addLine("", "Voice link to " + names[id] + " failed (a TURN relay helps)."); };
+  pcs[id] = pc; return pc;
+}
+
+async function callPeer(id) {                       // newcomer -> existing peers
+  const pc = makePc(id);
+  await pc.setLocalDescription(await pc.createOffer());
+  send({ t: "signal", to: id, data: { sdp: pc.localDescription } });
+}
+
+async function onSignal(from, data) {
+  let pc = pcs[from];
+  if (data.sdp) {
+    if (data.sdp.type === "offer") {
+      if (!localStream && !(await startMic())) return;
+      pc = pc || makePc(from);
+      await pc.setRemoteDescription(data.sdp);
+      await pc.setLocalDescription(await pc.createAnswer());
+      send({ t: "signal", to: from, data: { sdp: pc.localDescription } });
+    } else if (pc) await pc.setRemoteDescription(data.sdp);
+  } else if (data.ice && pc) {
+    try { await pc.addIceCandidate(data.ice); } catch (e) { /* late candidate */ }
+  }
+}
+
+function dropPeer(id) {
+  if (pcs[id]) pcs[id].close();
+  delete pcs[id]; delete names[id]; delete avatars[id];
+  const a = document.getElementById("audio-" + id); if (a) a.remove();
+  drawPeople();
+}
+
+// ---------- Room view ----------
+function showRoom(on) {
+  $("lobby").classList.toggle("hidden", on); $("roomView").classList.toggle("hidden", !on);
+  if (!on) return;
+  $("roomTitle").textContent = [current.category, current.lang, current.level, current.topic].filter(Boolean).join(" · ");
+  $("muteBtn").classList.toggle("hidden", current.mode === "text");     // no mic in text rooms
+  $("chatBox").classList.toggle("hidden", current.mode === "voice");    // no chat in voice rooms
+  $("tools").classList.toggle("hidden", !current.learning);             // learning tools: language categories only
+}
+
+const initial = id => (names[id] || "?").charAt(0).toUpperCase();
+
+function drawPeople() {
+  const box = $("people"); box.textContent = "";
+  for (const id of Object.keys(names)) {
+    const d = document.createElement("div"); d.className = "person"; d.dataset.id = id;
+    const av = document.createElement("div"); av.className = "av";
+    if (avatars[id]) {                                  // remote picture, no referrer; initials if it fails
+      const im = document.createElement("img"); im.referrerPolicy = "no-referrer"; im.alt = "";
+      im.src = avatars[id]; im.onerror = () => { im.remove(); av.textContent = initial(id); };
+      av.appendChild(im);
+    } else av.textContent = initial(id);
+    d.appendChild(av);
+    d.appendChild(document.createTextNode(names[id] + (id === ownerId ? " ★" : "")));
+    if (id === me ? muted : mutedMap[id]) { const s = document.createElement("div"); s.className = "muted"; s.textContent = "muted"; d.appendChild(s); }
+    if (me === ownerId && id !== me) {
+      const k = document.createElement("button"); k.className = "bad"; k.textContent = "Kick";
+      k.onclick = () => send({ t: "kick", id }); d.appendChild(document.createElement("br")); d.appendChild(k);
+    }
+    box.appendChild(d);
+  }
+}
+
+function addLine(who, text) {                           // textContent = no HTML injection
+  const d = document.createElement("div");
+  if (who) { const b = document.createElement("b"); b.textContent = who + ": "; d.appendChild(b); }
+  d.appendChild(document.createTextNode(text));
+  if (!who) d.style.color = "var(--dim)";
+  $("log").appendChild(d); $("log").scrollTop = 1e9;
+}
+
+// ---------- Learning tools: turn timer with a short beep ----------
+function startTimer(secs) {
+  clearInterval(timerTick); timerEnd = Date.now() + secs * 1000;
+  const show = () => {
+    const left = Math.max(0, Math.round((timerEnd - Date.now()) / 1000));
+    $("timer").textContent = String(Math.floor(left / 60)).padStart(2, "0") + ":" + String(left % 60).padStart(2, "0");
+    if (!left) { clearInterval(timerTick); beep(); $("prompt").textContent = "Time! Switch languages."; }
+  };
+  show(); timerTick = setInterval(show, 500);
+}
+function beep() {
+  try { audioCtx = audioCtx || new AudioContext(); const o = audioCtx.createOscillator();
+        o.connect(audioCtx.destination); o.frequency.value = 880; o.start(); o.stop(audioCtx.currentTime + 0.4); } catch (e) {}
+}
+$("promptBtn").onclick = () => send({ t: "prompt" });
+document.querySelectorAll("[data-min]").forEach(b => b.onclick = () => send({ t: "timer", minutes: +b.dataset.min }));
+
+function cleanupRoom() {
+  Object.keys(pcs).forEach(dropPeer);
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  clearInterval(timerTick); $("timer").textContent = "--:--"; $("prompt").textContent = "";
+  current = null; ownerId = null; muted = false; $("muteBtn").textContent = "Mute";
+  Object.keys(names).forEach(k => delete names[k]); $("log").textContent = "";
+  showRoom(false);
+}
+
+$("muteBtn").onclick = () => {
+  muted = !muted; localStream && localStream.getAudioTracks().forEach(t => t.enabled = !muted);
+  $("muteBtn").textContent = muted ? "Unmute" : "Mute"; send({ t: "mute", muted }); drawPeople();
+};
+$("leaveBtn").onclick = () => { send({ t: "leave" }); cleanupRoom(); };
+$("chatForm").onsubmit = e => { e.preventDefault(); const v = $("chatIn").value.trim(); if (v) send({ t: "chat", text: v }); $("chatIn").value = ""; };
+
+connect();
+</script>
+</body>
+</html>

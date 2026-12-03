@@ -1,0 +1,7 @@
+# Local demo files and secrets stay off GitHub.
+.venv/
+venv/
+__pycache__/
+*.pyc
+/data/
+profiles.json
